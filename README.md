@@ -53,7 +53,9 @@ js/waterfront.js        Sahil şehri rıhtımı: kruvaziyer terminali + gemi, ma
 js/city.js              Şehir üreteci: bölgeleme, yol ağı, bina yerleşimi, yeşil alan, detay, trafik, LOD
 js/aircraft.js          Prosedürel F-35A modeli: gövde, kokpit + pilot, kanopi, hacimsel art yakıcı alevi,
                         iç silah yuvaları (kapaklar, ray, AIM-120) ve dış istasyonlar (pilon + AIM-120)
-js/runway.js            Pist tanımlayıcıları (geometri + manyetik sapma), ICAO/FAA işaretleri, yönlü pist ışıkları
+                        (hata ayıklama görüntüleyicisi: tools/aircraft-viewer.html)
+js/runway.js            Pist tanımlayıcıları (geometri + manyetik sapma), ICAO/FAA işaretleri, yönlü pist ışıkları,
+                        piksel sınırlı bina engel ışıkları
 js/airfield.js          Taksi yolu/apron planı (fizik ve çizim aynı plandan), dolgu yayları, bekleme çizgisi, tabelalar
 js/crash.js             Çarpma sınıflandırması (öncelik sırasıyla neden + şiddet), enkaz parametreleri
 js/weapons.js           Silah sistemi: envanter, ateşleme sırası, yuva dizisi, füze uçuşu ve çarpışma
@@ -1365,3 +1367,32 @@ jeodezi (`geo.mjs`: TM ↔ PROJ, karo matematiği, datumlar, güneş konumu), ge
 binası çarpışması, karo biçimleri ve dizinleri, parıltılı denizde su, arazi sürekliliği, ışınlanma
 önlemi, 10L'den kalkış ve 28R'ye iniş — gerçek fizik, gerçek DEM) ve göstergeler
 (`instruments.mjs`: CAS/EAS/TAS, GS, VS, RA).
+
+## v5.2.0: F-35A modeli yeniden kuruldu, gökdelen engel ışıkları düzeltildi
+
+Uçuş modeli, kumandalar, kamera ve HUD değişmedi; yalnızca görsel model ve şehir ışıkları.
+
+**F-35A (`js/aircraft.js`, tamamen yeniden yazıldı).** Gerçek ölçek: boy 15,67 m (pitot hariç), açıklık
+10,67 m, yükseklik 4,38 m. Gövde, düzgün parametre eğrilerinden (monoton kübik) üretilen 49 kesitli tek bir
+deri: keskin chine burundan kanat köküne kesintisiz iner, orta gövde geniş ve düz tabanlı, kuyrukta tek
+yuvarlak lüleye daralır. Kanopi çerçevesiz, altın/gri yansımalı koyu cam; yalnızca arkada küçük, köşeli
+bir çerçeve. DSI hava alıkları: alığın önünde gövdede kavisli tümsek, eğik (rombik) ağız, kapakçık yok;
+kanal ağızdan içeri daralıp siyaha döner ve siyah bir kapakla biter (içinden görünmez). Kanatlar kısa ve
+kalın, ~35° hücum kenarı, hafif ileri açılı firar kenarı, kesik uç; hücum kenarı flapları, flaperonlar
+ve AYRI kanatçıklar (aileron) ayrı ayrı hareket eder. Dışa ~20° yatık iki büyük dikey kuyruk (dümenli),
+kuyruk kirişlerinde alçak ve geniş, tamamen hareketli stabilatörler (yunuslamada birlikte, yatışta
+farklı). Burun takımı ÇİFT tekerli (gerçek F-35A'da tek teker vardır; `NOSE_WHEELS` sabiti 1 yapılırsa
+tek teker), ana takımlar tek teker; kapaklar ve yuva astarları. Alt yüz: EOTS camı, iç silah yuvası
+kapakları, kanca. Lüle: tırtıklı yaprak kenarlı tek lüle, art yakıcıya bağlı alev. Boya: mat LO gri
+(#6b7076), panel çizgileri ve tırtıklı kapak kenarları prosedürel normal + pürüzlülük haritasında,
+egzoza doğru isli. Pitot, seyrüsefer (sol kırmızı, sağ yeşil, kuyruk beyaz), çakar ve fener ışıkları
+tek bir piksel sınırlı nokta kümesinde. Gear-down ~14 400 üçgen (eski model ~29 400), kamera ve
+silah sistemlerinin kullandığı genel API aynı. Livery renkleri yeni boyaya göre güncellendi.
+
+**Gökdelen engel ışıkları (`js/skyline.js`, `js/runway.js`).** Uzaktan iri görünüyorlardı: nokta boyutu
+0,45 m'lik dünya boyutundan geliyor, üst sınırı yoktu ve normal karışımla çiziliyordu. Artık tek çizim
+çağrılı ayrı bir nokta kümesi (`buildObstructionLights`): küçük keskin kırmızı çekirdek (2–4,5 CSS
+pikseli, cihaz piksel oranıyla ölçeklenir, sıkı alt/üst sınır) + çekirdeğe oranlı çok soluk toplamalı
+hale. Yaklaşınca da uzaklaşınca da büyümez; uzaklık yalnızca parlaklığı azaltır, 22 km'nin ötesinde
+çizilmez. ~1,05–1,5 s periyotla, ışıklar arasında faz farkıyla yanıp söner. Yalnızca çatı köşelerinde
+ve anten/sivri uçlarda (ara kat ışıkları kaldırıldı, 45 m'den alçak binalarda ışık yok).

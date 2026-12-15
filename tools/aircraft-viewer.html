@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>F-35A model viewer (debug)</title>
+<!--
+  Debug orbit viewer for the procedural F-35A (js/aircraft.js). Not part of the app or the
+  service-worker cache. Serve the repository root over HTTP and open /tools/aircraft-viewer.html.
+  URL parameters (also used by the headless screenshot script):
+    view=front|side|top|rear|under|iso|isoRear   cockpit=1   dir=x,y,z   zoom=k   tx,ty,tz (target)   ortho=1   gear=0..1   ab=0..1   thr=0..1
+    elev=-1..1 ail=-1..1 rud=-1..1 flaps=0..1 lef=0..1   bay=1 (weapon bays open)
+    ui=0 (hide panel)   grid=0   dims=1 (published-dimension reference box)
+-->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+<style>
+  html, body { margin: 0; height: 100%; background: #9aa6b0; font: 12px/1.35 -apple-system, system-ui, sans-serif; overflow: hidden; }
+  canvas { display: block; }
+  #panel { position: fixed; top: 8px; left: 8px; width: 238px; max-height: calc(100% - 16px); overflow: auto;
+    background: rgba(12, 16, 22, 0.82); color: #e6edf3; border-radius: 8px; padding: 8px 10px; }
+  #panel h1 { font-size: 13px; margin: 0 0 6px; }
+  #panel button { margin: 0 3px 4px 0; padding: 3px 7px; background: #263241; color: #e6edf3; border: 1px solid #3c4b5e; border-radius: 4px; }
+  #panel label { display: grid; grid-template-columns: 70px 1fr 34px; align-items: center; gap: 4px; margin: 2px 0; }
+  #panel input[type=range] { width: 100%; }
+  #stats { white-space: pre; font: 11px ui-monospace, Menlo, monospace; color: #9fe39f; margin-top: 6px; }
+  .row { margin: 4px 0; }
+</style>
+</head>
+<body>
+<div id="panel">
+  <h1>F-35A model viewer</h1>
+  <div class="row" id="views"></div>
+  <div class="row"><label style="grid-template-columns:auto 1fr"><input type="checkbox" id="ortho"> orthographic (proportions)</label>
+    <label style="grid-template-columns:auto 1fr"><input type="checkbox" id="dims"> published-size box</label>
+    <label style="grid-template-columns:auto 1fr"><input type="checkbox" id="wire"> wireframe</label>
+    <label style="grid-template-columns:auto 1fr"><input type="checkbox" id="bay"> weapon bays open</label>
+    <label style="grid-template-columns:auto 1fr"><input type="checkbox" id="night"> night (lights)</label></div>
+  <div id="sliders"></div>
+  <div id="stats"></div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { F35A, F35 } from '../js/aircraft.js';
+
+const Q = new URLSearchParams(location.search);
+const num = (k, d) => (Q.has(k) ? parseFloat(Q.get(k)) : d);
+if (Q.get('ui') === '0') document.getElementById('panel').style.display = 'none';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9aa6b0);
+const pmrem = new THREE.PMREMGenerator(renderer);
+const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+const hemi = new THREE.HemisphereLight(0xdfe8f2, 0x5a5348, 1.1);
+const sun = new THREE.DirectionalLight(0xffffff, 2.4);
+sun.position.set(-12, 22, -9); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 1, far: 60 });
+scene.add(hemi, sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: 0x6f757a, roughness: 0.95 }));
+ground.rotation.x = -Math.PI / 2; ground.position.y = F35.wheelBottomY; ground.receiveShadow = true;
+scene.add(ground);
+const grid = new THREE.GridHelper(40, 40, 0x30363c, 0x4a525a);
+grid.position.y = F35.wheelBottomY + 0.002;
+scene.add(grid);
+if (Q.get('grid') === '0') { grid.visible = false; ground.visible = false; }
+
+const ac = new F35A({ quality: 'high' });
+ac.setEnvironment(env);
+scene.add(ac.group);
+
+// Published dimensions: length 15.67 m, span 10.67 m, height 4.38 m (box sits on the wheel line)
+const box = new THREE.Box3();
+const dimBox = new THREE.Box3Helper(new THREE.Box3(), 0xffd400);
+scene.add(dimBox);
+
+const persp = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 0.05, 500);
+const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, 500);
+let camera = persp;
+const controls = new OrbitControls(persp, renderer.domElement);
+controls.target.set(num('tx', 0), num('ty', -0.3), num('tz', 0));
+const ZOOM = num('zoom', 1);
+controls.enableDamping = true;
+
+const VIEWS = {
+  front: [0, 0.15, -1], side: [1, 0.0, 0], top: [0, 1, 0.0001], rear: [0, 0.15, 1],
+  under: [0, -1, 0.0001], iso: [0.85, 0.42, -0.75], isoRear: [-0.8, 0.45, 0.8],
+};
+function setView(name) {
+  const dir = Q.get('dir') ? Q.get('dir').split(',').map(Number) : null;
+  const d = new THREE.Vector3(...(dir || VIEWS[name] || VIEWS.iso)).normalize();
+  const R = 24 / ZOOM;
+  persp.position.copy(controls.target).addScaledVector(d, R);
+  persp.up.set(0, 1, 0);
+  if (name === 'top' || name === 'under') persp.up.set(0, 0, -1);
+  persp.lookAt(controls.target);
+  controls.update();
+}
+const vEl = document.getElementById('views');
+for (const k of Object.keys(VIEWS)) { const b = document.createElement('button'); b.textContent = k; b.onclick = () => setView(k); vEl.appendChild(b); }
+
+const state = {
+  gear: num('gear', 1), elev: num('elev', 0), ail: num('ail', 0), rud: num('rud', 0), flaps: num('flaps', 0), lef: num('lef', 0),
+  thr: num('thr', 0.3), ab: num('ab', 0), steer: num('steer', 0),
+};
+const sEl = document.getElementById('sliders');
+for (const [k, lo, hi] of [['gear', 0, 1], ['elev', -1, 1], ['ail', -1, 1], ['rud', -1, 1], ['flaps', 0, 1], ['lef', 0, 1], ['thr', 0, 1], ['ab', 0, 1], ['steer', -1, 1]]) {
+  const l = document.createElement('label');
+  l.innerHTML = `<span>${k}</span><input type="range" min="${lo}" max="${hi}" step="0.01" value="${state[k]}"><span>${state[k].toFixed(2)}</span>`;
+  const inp = l.querySelector('input'), out = l.querySelectorAll('span')[1];
+  inp.oninput = () => { state[k] = parseFloat(inp.value); out.textContent = state[k].toFixed(2); };
+  sEl.appendChild(l);
+}
+const cb = (id, v) => { const e = document.getElementById(id); e.checked = v; return e; };
+const orthoEl = cb('ortho', Q.get('ortho') === '1'), dimsEl = cb('dims', Q.get('dims') === '1'), wireEl = cb('wire', false), bayEl = cb('bay', Q.get('bay') === '1'), nightEl = cb('night', Q.get('night') === '1');
+wireEl.onchange = () => ac.group.traverse((o) => { if (o.isMesh && o.material) o.material.wireframe = wireEl.checked; });
+
+function stats() {
+  let tris = 0, calls = 0, meshes = 0;
+  ac.group.traverse((o) => {
+    if (!o.isMesh || !o.visible) return;
+    let p = o.parent, vis = true; while (p) { if (!p.visible) vis = false; p = p.parent; }
+    if (!vis) return;
+    const g = o.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3; meshes++;
+  });
+  box.makeEmpty();
+  ac.group.updateMatrixWorld(true);
+  ac.group.traverse((o) => { if (o.isMesh && o.visible && !(o.material && o.material.blending === THREE.AdditiveBlending) && o !== ac.flameVol) box.expandByObject(o); });
+  const s = box.getSize(new THREE.Vector3());
+  return { tris: Math.round(tris), meshes, length: s.z, span: s.x, height: box.max.y - F35.wheelBottomY, min: box.min.toArray(), max: box.max.toArray() };
+}
+window.__viewer = { THREE, ac, scene, state, setView, stats, F35, renderer, get camera() { return camera; } };
+
+let t0 = performance.now();
+function frame() {
+  const now = performance.now(), dt = Math.min(0.05, (now - t0) / 1000); t0 = now;
+  const time = Q.has('time') ? num('time', 0) : now / 1000;
+  ac.update({ elevator: state.elev, aileron: state.ail, rudder: state.rud, flaps: state.flaps, lef: state.lef, gear: state.gear,
+    throttle: Math.max(state.thr, state.ab > 0 ? 1 : 0), afterburner: state.ab, time, dt, camDist: persp.position.distanceTo(controls.target), steer: state.steer * 0.6 });
+  const open = bayEl.checked ? 1 : 0;
+  ac.setWeaponBay(0, open, open, 0, true); ac.setWeaponBay(1, open, open, 0, true);
+  ac.setLandingLights(nightEl.checked);
+  hemi.intensity = nightEl.checked ? 0.06 : 1.1; sun.intensity = nightEl.checked ? 0.0 : 2.4;
+  scene.background.setHex(nightEl.checked ? 0x05070a : 0x9aa6b0);
+  dimBox.visible = dimsEl.checked;
+  dimBox.box.set(new THREE.Vector3(-F35.span / 2, F35.wheelBottomY, -F35.cgStation), new THREE.Vector3(F35.span / 2, F35.wheelBottomY + F35.height, F35.length - F35.cgStation));
+  controls.update();
+  if (orthoEl.checked) {
+    camera = ortho;
+    const a = innerWidth / innerHeight, h = 9.5 / ZOOM;
+    Object.assign(ortho, { left: -h * a, right: h * a, top: h, bottom: -h });
+    ortho.position.copy(persp.position); ortho.quaternion.copy(persp.quaternion); ortho.up.copy(persp.up);
+    ortho.updateProjectionMatrix();
+  } else camera = persp;
+  renderer.render(scene, camera);
+  const st = stats();
+  document.getElementById('stats').textContent = `triangles ${st.tris}\nmeshes    ${st.meshes}\ndraw calls ${renderer.info.render.calls}\nlength ${st.length.toFixed(2)} m (15.67)\nspan   ${st.span.toFixed(2)} m (10.67)\nheight ${st.height.toFixed(2)} m (4.38)`;
+  window.__viewer.ready = true;
+  requestAnimationFrame(frame);
+}
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); persp.aspect = innerWidth / innerHeight; persp.updateProjectionMatrix(); });
+setView(Q.get('view') || 'iso');
+if (Q.get('cockpit') === '1') {   // pilot's eye, looking ahead (as the app's cockpit camera)
+  ac.setCockpitView(true);
+  persp.fov = 58; persp.near = 0.1; persp.updateProjectionMatrix();
+  controls.target.set(F35.pilotEye.x, F35.pilotEye.y - 0.07 * 24, F35.pilotEye.z - 24);
+  persp.position.copy(F35.pilotEye); controls.update();
+}
+frame();
+</script>
+</body>
+</html>

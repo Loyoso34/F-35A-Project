@@ -486,6 +486,92 @@ export function buildLightPoints(lights, { far = 12000, minPx = 2.0 } = {}) {
   return pts;
 }
 
+// ---------------------------------------------------------------------------
+// Bina engel (uçak ikaz) ışıkları: TEK GL nokta kümesi, tek çizim çağrısı.
+// Her ışık küçük, keskin bir kırmızı çekirdek + çok soluk toplamalı (additive) bir haledir.
+// Ekrandaki boyut piksel cinsinden SIKI sınırlıdır: çekirdek çapı uMinPx..uMaxPx (cihaz piksel
+// oranıyla ölçeklenir), hale çekirdeğin sabit katıdır. Yaklaştıkça da uzaklaştıkça da büyümez;
+// uzaklık yalnızca PARLAKLIĞI azaltır, çizim mesafesinin ötesinde ışık hiç çizilmez.
+// Yanıp sönme: ışık başına ~1.0-1.5 s periyot ve faz farkı (aynı anda yanıp sönmezler), kısa
+// yumuşak geçişli LED benzeri açılıp kapanma. depthWrite kapalı; bloom yok (renk 1'i aşmaz).
+// ---------------------------------------------------------------------------
+const OBST_VS = `
+  attribute vec2 aBlink;   // x: periyot (s), y: faz (0..1)
+  uniform float uScale; uniform float uMinPx; uniform float uMaxPx; uniform float uFar; uniform float uSize;
+  uniform float hzCurv; uniform float uLTime; uniform float uLNight;
+  varying float vI;
+  void main() {
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    { vec3 dc = wp.xyz - cameraPosition; wp.y -= (dc.x * dc.x + dc.z * dc.z) * hzCurv; }
+    float dist = length(cameraPosition - wp.xyz);
+    // yanıp sönme: periyodun ~%55'i açık, 0.08 s yumuşak kenarlı
+    float ph = fract(uLTime / aBlink.x + aBlink.y) * aBlink.x;
+    float on = smoothstep(0.0, 0.08, ph) * (1.0 - smoothstep(aBlink.x * 0.55, aBlink.x * 0.55 + 0.08, ph));
+    // uzaklıkla kararma (boyut değil): yakında 1, çizim mesafesinin sonunda 0
+    float fade = (1.0 - smoothstep(uFar * 0.55, uFar, dist)) * mix(1.0, 0.55, smoothstep(600.0, uFar * 0.6, dist));
+    float dayK = mix(0.55, 1.0, smoothstep(0.1, 0.6, uLNight));
+    vI = on * fade * dayK;
+    // çekirdek çapı: gerçek armatür boyutu (uSize m) perspektifle, ama piksel olarak sıkı sınırlı
+    float core = clamp(uSize * uScale / max(dist, 1.0), uMinPx, uMaxPx);
+    gl_Position = projectionMatrix * viewMatrix * wp;
+    bool vis = vI > 0.004 && dist < uFar;
+    gl_PointSize = vis ? core * 2.6 : 0.0;          // hale çekirdeğin 2.6 katı
+    if (!vis) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);   // kırpılır (bazı GPU'lar 0 boyutlu noktayı yine çizer)
+  }`;
+const OBST_FS = `
+  uniform vec3 uColor;
+  varying float vI;
+  void main() {
+    float r = length(gl_PointCoord * 2.0 - 1.0) * 2.6;   // çekirdek yarıçapı = 1
+    float core = 1.0 - smoothstep(0.75, 1.0, r);
+    float halo = 0.16 * exp(-r * r * 0.55) * (1.0 - smoothstep(2.0, 2.6, r));
+    float a = (core + halo) * vI;
+    if (a < 0.003) discard;
+    gl_FragColor = vec4(uColor * a, 1.0);   // toplamalı: renk * yoğunluk
+  }`;
+
+/**
+ * Engel ışıkları. lights: [{ x, y, z, period?: s, phase?: 0..1 }]
+ * size: armatür çapı (m), minPx/maxPx: çekirdek çapı sınırları (CSS pikseli; cihaz oranıyla çarpılır).
+ */
+export function buildObstructionLights(lights, { far = 22000, size = 0.6, minPx = 2.0, maxPx = 4.5, color = [1.0, 0.07, 0.04], seed = 7 } = {}) {
+  const n = lights.length;
+  const pos = new Float32Array(n * 3), blink = new Float32Array(n * 2);
+  let s = seed >>> 0;
+  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  lights.forEach((l, i) => {
+    pos[i * 3] = l.x; pos[i * 3 + 1] = l.y; pos[i * 3 + 2] = l.z;
+    blink[i * 2] = l.period || 1.05 + rnd() * 0.45;
+    blink[i * 2 + 1] = l.phase !== undefined ? l.phase : rnd();
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('aBlink', new THREE.BufferAttribute(blink, 2));
+  g.computeBoundingSphere();
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uScale: { value: 400 }, uMinPx: { value: minPx }, uMaxPx: { value: maxPx }, uFar: { value: far }, uSize: { value: size },
+      uColor: { value: new THREE.Color().setRGB(color[0], color[1], color[2]) },
+      hzCurv: HAZE_UNIFORMS.hzCurv, uLTime: LIGHT_FX.uLTime, uLNight: LIGHT_FX.uLNight,
+    },
+    vertexShader: OBST_VS, fragmentShader: OBST_FS,
+    transparent: true, depthWrite: false, depthTest: true, blending: THREE.AdditiveBlending, fog: false,
+  });
+  mat.userData.noHaze = true;
+  const pts = new THREE.Points(g, mat);
+  pts.frustumCulled = false;
+  pts.renderOrder = 4;
+  const sz = new THREE.Vector2();
+  pts.onBeforeRender = (renderer, scene, camera) => {
+    renderer.getDrawingBufferSize(sz);
+    const pr = renderer.getPixelRatio();
+    mat.uniforms.uScale.value = sz.y * camera.projectionMatrix.elements[5] * 0.5;
+    mat.uniforms.uMinPx.value = minPx * pr;
+    mat.uniforms.uMaxPx.value = maxPx * pr;
+  };
+  return pts;
+}
+
 const WHITE = [1.0, 0.97, 0.88], YELLOW = [1.0, 0.78, 0.25], GREEN = [0.25, 1.0, 0.45], RED = [1.0, 0.16, 0.1];
 
 /**

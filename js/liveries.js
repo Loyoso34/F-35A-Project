@@ -9,8 +9,10 @@
 // arayüz listeyi kendisi üretir, başka hiçbir yerde değişiklik gerekmez.
 //
 // --- Alanlar ---
-//   paint        gövde boyası (rengi panel dokusunu çarpar; doku paylaşılır, bellek artmaz)
-//   paintDark    ikinci ton: radom, burun konisi, kontrol yüzeyi kenarları
+//   paint        gövde boyasının GERÇEK rengi (mat LO gri; panel çizgileri ayrı normal/pürüzlülük
+//                haritasından gelir, doku paylaşılır, bellek artmaz)
+//   paintDark    ikinci ton: küçük koyu parçalar
+//   roughness / metalness  kaplamanın matlığı (isteğe bağlı; varsayılan 0.72 / 0.12)
 //   metalTint    egzoz/metal parçaların tonu (isteğe bağlı)
 //   insignia     'starbar' | 'navy' | 'ironcross' — kanat/gövde amblemi
 //   insigniaSquare  true ise dekal düzlemi KARE olur (demir haçı gibi kare amblemler
@@ -28,7 +30,7 @@ export const LIVERIES = {
       id: 'usaf',
       name: 'USAF Standard',
       sub: 'Hazy gray, low-visibility USAF markings',
-      paint: 0xe8e6e2, paintDark: 0x85898d,
+      paint: 0x6b7076, paintDark: 0x575c62,
       insignia: 'starbar', markColor: '#b9bcbf',
       tailCode: 'LF', serial: 'AF 15-5108',
     },
@@ -38,7 +40,7 @@ export const LIVERIES = {
       sub: 'Matte Navy gray, low-visibility markings',
       // Donanma şemaları USAF grisinden biraz daha koyu ve hafif mavi-nötr.
       // Tuzlu hava için daha mat bir kaplama: roughness yüksek, metalness düşük.
-      paint: 0xc9cdd1, paintDark: 0x727980,
+      paint: 0x5e646b, paintDark: 0x4c5258,
       roughness: 0.74, metalness: 0.12,
       metalTint: 0x6a6f75,
       insignia: 'navy', markColor: '#a9afb4',
@@ -50,7 +52,7 @@ export const LIVERIES = {
       sub: 'Modern Luftwaffe gray, subdued markings',
       // Modern Luftwaffe şemaları soğuk, hafif yeşile çalan bir gri kullanır;
       // işaretler düşük kontrastlı gri demir haçtır.
-      paint: 0xd2d6d2, paintDark: 0x7b807e,
+      paint: 0x6a706c, paintDark: 0x565b58,
       roughness: 0.70, metalness: 0.15,
       insignia: 'ironcross', insigniaSquare: true, markColor: '#8e9490',
       tailCode: 'TLG', serial: '31+07',

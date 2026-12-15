@@ -16,7 +16,7 @@
 import * as THREE from 'three';
 import { ArchBuilder } from './archmat.js';
 import { mulberry32 } from './noise.js';
-import { buildLightPoints } from './runway.js';
+import { buildObstructionLights } from './runway.js';
 
 const DEG = Math.PI / 180;
 
@@ -116,10 +116,10 @@ function rooftop(b, cx, cz, y, w, d, a, rand, lights, opts = {}) {
     const [x, z] = L((rand() - 0.5) * w * 0.3, (rand() - 0.5) * d * 0.2);
     const h = 6 + rand() * 9;
     b.cylinder(x, top, z, 0.12, h, 5, [0.75, 0.75, 0.76], s);
-    lights.push({ x, y: top + h + 0.3, z, colA: [1.0, 0.08, 0.05], kind: 0, flash: 3 });
+    if (!opts.noLights) lights.push({ x, y: top + h + 0.3, z });   // anten ucu
   }
-  // köşe uyarı ışıkları
-  for (const [u, v] of [[w / 2, d / 2], [-w / 2, -d / 2]]) { const [x, z] = L(u * 0.95, v * 0.95); lights.push({ x, y: y + 0.6, z, colA: [1.0, 0.08, 0.05], kind: 0, flash: 3 }); }
+  // köşe uyarı ışıkları: çatı parapetinin karşılıklı iki köşesinde, parapetin hemen üstünde
+  if (!opts.noLights) for (const [u, v] of [[w / 2, d / 2], [-w / 2, -d / 2]]) { const [x, z] = L(u * 0.95, v * 0.95); lights.push({ x, y: y + 0.6, z }); }
 }
 
 /** Podyum: vitrinli zemin kat + üst katlarda bant pencere; çatı terası. */
@@ -199,8 +199,7 @@ export function* buildSkyline(ctx) {
         rooftop(b, p.x, p.z, top, 22, 22, angT, rand, lights, { noBmu: true, antennas: 0, pent: 6 });
         b.cylinder(p.x, top + 6, p.z, 1.6, 10, 8, [0.8, 0.82, 0.84], [0.3, 3, 3, 0]);
         b.cylinder(p.x, top + 16, p.z, 0.7, 20, 6, [0.85, 0.86, 0.88], [0.3, 3, 3, 6]);
-        lights.push({ x: p.x, y: top + 36.5, z: p.z, colA: [1.0, 0.08, 0.05], kind: 0, flash: 3 });
-        for (const yy of [g + 90, g + 170]) for (const s of [-1, 1]) lights.push({ x: p.x + s * 18 * Math.cos(a), y: yy, z: p.z + s * 18 * Math.sin(a), colA: [1.0, 0.1, 0.06], kind: 0, flash: 3 });
+        lights.push({ x: p.x, y: top + 36.5, z: p.z });   // sivri uç (yalnızca tepe; ara kat ışıkları yok)
         addSolid(p.x, p.z, 21, 21, a, g, top + 36);
         break;
       }
@@ -220,7 +219,7 @@ export function* buildSkyline(ctx) {
         // direk: ön kenar boyunca, çatının 30 m üstüne
         const [mx, mz] = [p.x + Math.cos(a) * 30, p.z + Math.sin(a) * 30];
         b.box(mx, g + 12, mz, 1.6, 1.6, H + 30, a, [0.86, 0.87, 0.88], [0.4, 3, 3, 6]);
-        lights.push({ x: mx, y: g + T.h + 30.5, z: mz, colA: [1.0, 0.08, 0.05], kind: 0, flash: 3 });
+        lights.push({ x: mx, y: g + T.h + 30.5, z: mz });
         addSolid(p.x, p.z, 30, 12, a, g, g + T.h + 30);
         break;
       }
@@ -283,7 +282,7 @@ export function* buildSkyline(ctx) {
         loft(b, p.x, p.z, g, [{ y: g + 12, pts }, { y: g + 12 + H, pts: rot(tri(27, 8), a) }], TINTS[5], st(TINTS[5], 3.6, 1.4, 1, 0.9), { flat: true, noTop: true });
         // eğik yüzlü taç (piramit kesik)
         loft(b, p.x, p.z, g, [{ y: g + 12 + H, pts: rot(tri(27, 8), a) }, { y: g + T.h, pts: rot(tri(9, 3), a + 0.3) }], TINTS[5], st(TINTS[5], 3.6, 1.4, 1, 0.93), { flat: true });
-        lights.push({ x: p.x, y: g + T.h + 0.5, z: p.z, colA: [1.0, 0.08, 0.05], kind: 0, flash: 3 });
+        lights.push({ x: p.x, y: g + T.h + 0.5, z: p.z });
         addSolid(p.x, p.z, 24, 24, a, g, g + T.h);
         break;
       }
@@ -297,7 +296,7 @@ export function* buildSkyline(ctx) {
         b.cylinder(p.x, y0 + H, p.z, 15, 0.5, 24, [0.22, 0.23, 0.24], [0.16, 3, 3, 0]);
         b.box(p.x, y0 + H + 0.5, p.z, 1.2, 8, 0.05, a, [0.95, 0.95, 0.95], [0.1, 3, 3, 0]);
         b.box(p.x - 2.5 * Math.cos(a), y0 + H + 0.5, p.z - 2.5 * Math.sin(a), 1.2, 8, 0.05, a + Math.PI / 2, [0.95, 0.95, 0.95], [0.1, 3, 3, 0]);
-        lights.push({ x: p.x + 15, y: y0 + H + 1, z: p.z, colA: [1.0, 0.08, 0.05], kind: 0, flash: 3 });
+        lights.push({ x: p.x + 15, y: y0 + H + 1, z: p.z });
         addSolid(p.x, p.z, 18, 18, 0, g, g + T.h + 1);
         break;
       }
@@ -349,7 +348,7 @@ export function* buildSkyline(ctx) {
     b.box(p.x, g, p.z, w + 4, d + 4, 5, a, [0.62, 0.6, 0.57], [rand(), 5, 6.5, 5]);
     const fh = kind === 1 ? 3.7 : 3.3;
     b.box(p.x, g + 5, p.z, w, d, h - 5, a, tint, [rand(), fh, kind === 1 ? 1.5 : 3.2, kind], { topCol: [0.48, 0.49, 0.49] });
-    rooftop(b, p.x, p.z, g + h, w, d, a, rand, lights, { antennas: rand() < 0.5 ? 1 : 0, noBmu: h < 50 });
+    rooftop(b, p.x, p.z, g + h, w, d, a, rand, lights, { antennas: rand() < 0.5 ? 1 : 0, noBmu: h < 50, noLights: h < 45 });
     addSolid(p.x, p.z, w / 2 + 2, d / 2 + 2, a, g, g + h + 6);
   }
   // ---- Dolgu blokları: avlulu çevre blokları (5-8 kat) ve kule podyumlarının çevresinde alçak kanatlar
@@ -387,7 +386,8 @@ export function* buildSkyline(ctx) {
   mesh.castShadow = true; mesh.receiveShadow = true; mesh.name = 'skyline';
   const c = ctx.P(-2250, 420);
   ctx.addChunk(mesh, c.x, c.z, 600, 60000);
-  const lp = buildLightPoints(lights, { far: 30000, minPx: 1.8 });
+  // tek nokta kümesi (tek çizim çağrısı); boyut piksel olarak sınırlı, bkz. runway.js buildObstructionLights
+  const lp = buildObstructionLights(lights, { far: 22000 });
   lp.name = 'skyline-obstruction-lights';
   ctx.track(lp.geometry); ctx.track(lp.material);
   ctx.root.add(lp);
